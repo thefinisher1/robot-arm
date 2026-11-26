@@ -5,6 +5,7 @@
  */
 
 #include "servo_driver.h"
+#include "home_pose.h"
 #include <Wire.h>
 #include <Adafruit_PWMServoDriver.h>
 
@@ -67,7 +68,12 @@ uint16_t servoAngleToTicks(const JointConfig& config, float angleDeg) {
 
     // 3. Map mechanical angle to PCA9685 PWM pulse tick count [150, 600]
     //    Matches reference: int pulse = map(angle, 0, 180, SERVO_MIN, SERVO_MAX);
-    float angleRatio = (effectiveAngle - config.minAngle) / (config.maxAngle - config.minAngle);
+    float angleRange = config.maxAngle - config.minAngle;
+    if (angleRange < 0.001f) {
+        // Degenerate joint config: min == max, return minimum pulse ticks
+        return config.minPulseTicks;
+    }
+    float angleRatio = (effectiveAngle - config.minAngle) / angleRange;
     int pulse = static_cast<int>(roundf(config.minPulseTicks + angleRatio * (config.maxPulseTicks - config.minPulseTicks)));
 
     // 4. Clamp ticks to 12-bit PCA9685 range [0, 4095]
@@ -90,8 +96,8 @@ void servoWriteAngle(uint8_t jointIndex, float angleDeg) {
 }
 
 void servoWriteAllHome() {
-    Serial.println("[SERVO] Writing all joints to calibrated HOME angles...");
+    Serial.println("[SERVO] Writing all joints to active HOME angles...");
     for (size_t i = 0; i < NUM_JOINTS; ++i) {
-        servoWriteAngle(i, JOINT_CONFIGS[i].homeAngle);
+        servoWriteAngle(i, homePoseGetAngle(i));
     }
 }

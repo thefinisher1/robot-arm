@@ -1,6 +1,6 @@
 /**
  * @file main.cpp
- * @brief Firmware entry point for the ESP32 4-DOF Robotic Arm.
+ * @brief Firmware entry point for the ESP32 6-DOF Robotic Arm.
  *        Initializes serial diagnostics and boots the FreeRTOS multitasking architecture.
  */
 
@@ -34,7 +34,7 @@ void setup() {
 
     Serial.println();
     Serial.println("==================================================");
-    Serial.println("       ESP32 4-DOF ROBOTIC ARM FIRMWARE           ");
+    Serial.println("       ESP32 6-DOF ROBOTIC ARM FIRMWARE           ");
     Serial.println("    FreeRTOS Architecture with PCA9685 Driver     ");
     Serial.println("==================================================");
     printResetReason();

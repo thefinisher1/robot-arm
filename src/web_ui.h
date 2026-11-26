@@ -1,7 +1,7 @@
 /**
  * @file web_ui.h
  * @brief Self-contained HTML, CSS, and JavaScript single-page web interface
- *        stored in PROGMEM for the 4-DOF robot arm.
+ *        stored in PROGMEM for the 6-DOF robot arm.
  */
 
 #pragma once
@@ -14,7 +14,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>4-DOF Robot Arm Controller</title>
+    <title>6-DOF Robot Arm Controller</title>
     <style>
         :root {
             --bg-color: #0d1117;
@@ -191,6 +191,23 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             background: #30363d;
         }
 
+        .btn-set-home {
+            background: #21262d;
+            color: #58a6ff;
+            border: 1px solid rgba(88, 166, 255, 0.4);
+        }
+
+        .btn-set-home:hover {
+            background: rgba(56, 139, 253, 0.15);
+            border-color: #58a6ff;
+        }
+
+        .btn-set-home.saved {
+            background: rgba(35, 134, 54, 0.25) !important;
+            color: #3fb950 !important;
+            border-color: #238636 !important;
+        }
+
         .btn-sweep {
             background: #1f6feb;
             color: #ffffff;
@@ -254,7 +271,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="card">
             <header>
                 <div>
-                    <h1>4-DOF Robotic Arm</h1>
+                    <h1>6-DOF Robotic Arm</h1>
                     <span style="font-size: 0.8rem; color: var(--text-sub);">ESP32 FreeRTOS Controller</span>
                 </div>
                 <div class="status-badge" id="statusBadge">
@@ -279,25 +296,41 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
                 <div class="joint-row">
                     <div class="joint-header">
                         <span class="joint-title">Shoulder (CH1)</span>
-                        <span class="joint-value"><span id="val1">45</span>°</span>
+                        <span class="joint-value"><span id="val1">123</span>°</span>
                     </div>
-                    <input type="range" id="joint1" min="15" max="165" value="45" oninput="onJointInput(1, this.value)">
+                    <input type="range" id="joint1" min="15" max="165" value="123" oninput="onJointInput(1, this.value)">
                 </div>
 
                 <div class="joint-row">
                     <div class="joint-header">
                         <span class="joint-title">Elbow (CH2)</span>
-                        <span class="joint-value"><span id="val2">120</span>°</span>
+                        <span class="joint-value"><span id="val2">170</span>°</span>
                     </div>
-                    <input type="range" id="joint2" min="10" max="170" value="120" oninput="onJointInput(2, this.value)">
+                    <input type="range" id="joint2" min="10" max="170" value="170" oninput="onJointInput(2, this.value)">
                 </div>
 
                 <div class="joint-row">
                     <div class="joint-header">
                         <span class="joint-title">Wrist Pitch (CH3)</span>
-                        <span class="joint-value"><span id="val3">90</span>°</span>
+                        <span class="joint-value"><span id="val3">96</span>°</span>
                     </div>
-                    <input type="range" id="joint3" min="0" max="180" value="90" oninput="onJointInput(3, this.value)">
+                    <input type="range" id="joint3" min="0" max="180" value="96" oninput="onJointInput(3, this.value)">
+                </div>
+
+                <div class="joint-row">
+                    <div class="joint-header">
+                        <span class="joint-title">Palm (CH4)</span>
+                        <span class="joint-value"><span id="val4">90</span>°</span>
+                    </div>
+                    <input type="range" id="joint4" min="0" max="180" value="90" oninput="onJointInput(4, this.value)">
+                </div>
+
+                <div class="joint-row">
+                    <div class="joint-header">
+                        <span class="joint-title">Gripper (CH5)</span>
+                        <span class="joint-value"><span id="val5">90</span>°</span>
+                    </div>
+                    <input type="range" id="joint5" min="0" max="180" value="90" oninput="onJointInput(5, this.value)">
                 </div>
             </div>
         </div>
@@ -313,7 +346,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             </div>
 
             <div class="btn-row">
-                <button class="btn-home" onclick="sendHomeCommand()">🏠 Home Pose</button>
+                <button class="btn-home" id="btnHome" onclick="sendHomeCommand()">🏠 Home Pose</button>
+                <button class="btn-set-home" id="btnSetHome" onclick="sendSetHomeCommand()">📍 Set As Home</button>
                 <button class="btn-sweep" id="btnSweep" onclick="toggleSweepDemo()">🔄 Sweep Demo</button>
                 <button class="btn-power" id="btnPower" onclick="toggleServoPower()">⚡ Servos: ON</button>
             </div>
@@ -324,7 +358,15 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
             <div class="telemetry-row">
                 <span>Actual Joint Telemetry:</span>
-                <span class="telemetry-val" id="telemetryAngles">-- , -- , -- , --</span>
+                <span class="telemetry-val" id="telemetryAngles">-- , -- , -- , -- , -- , --</span>
+            </div>
+
+            <div class="telemetry-row" style="margin-top: 6px; padding-top: 6px;">
+                <span>Saved Home Pose:</span>
+                <span class="telemetry-val">
+                    <span id="homePoseDisplay">90.0° | 123.0° | 170.0° | 96.0° | 90.0° | 90.0°</span>
+                    <a href="javascript:void(0)" id="btnResetHome" onclick="sendResetHomeCommand()" style="color: #8b949e; margin-left: 8px; font-size: 0.75rem; text-decoration: underline; display: none;" title="Reset back to default home pose">↺ Reset</a>
+                </span>
             </div>
         </div>
 
@@ -375,13 +417,27 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
     <script>
         // Number of joints in the configuration
-        const NUM_JOINTS = 4;
+        const NUM_JOINTS = 6;
         let ws = null;
         let isPowerEnabled = true;
 
-        // Current UI state tracking
-        let jointAngles = [90, 45, 120, 90];
+        // Default and active home angles
+        const defaultHomeAngles = [90, 123, 170, 96, 90, 90];
+        let homeAngles = [90, 123, 170, 96, 90, 90];
+        let jointAngles = [90, 123, 170, 96, 90, 90];
         let currentSpeed = 50;
+
+        // Load previously saved home pose from localStorage if present
+        try {
+            const cached = localStorage.getItem('arm_home_pose');
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed) && parsed.length === NUM_JOINTS) {
+                    homeAngles = parsed.map(Number);
+                    jointAngles = [...homeAngles];
+                }
+            }
+        } catch (e) {}
 
         // Rate-limiting / throttling variables (~20 Hz = 50ms)
         let lastSendTime = 0;
@@ -415,6 +471,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
                     const data = JSON.parse(event.data);
                     if (data.type === 'state') {
                         handleStateUpdate(data);
+                    } else if (data.type === 'home_pose') {
+                        handleHomePoseUpdate(data);
                     } else if (data.type === 'ota_status') {
                         handleOtaStatus(data);
                     }
@@ -431,6 +489,65 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             }
             if (typeof data.enabled === 'boolean') {
                 updatePowerUI(data.enabled);
+            }
+        }
+
+        function handleHomePoseUpdate(data) {
+            if (Array.isArray(data.joints)) {
+                homeAngles = data.joints.map(v => Number(v));
+                try {
+                    localStorage.setItem('arm_home_pose', JSON.stringify(homeAngles));
+                } catch (e) {}
+                updateHomePoseDisplay(homeAngles, !!data.custom);
+            }
+        }
+
+        function updateHomePoseDisplay(angles, isCustom) {
+            const disp = document.getElementById('homePoseDisplay');
+            if (disp) {
+                const formatted = angles.map(v => Number(v).toFixed(1) + '°').join(' | ');
+                disp.innerText = formatted + (isCustom ? ' (Custom)' : ' (Default)');
+            }
+            const resetBtn = document.getElementById('btnResetHome');
+            if (resetBtn) {
+                resetBtn.style.display = isCustom ? 'inline' : 'none';
+            }
+        }
+
+        function sendSetHomeCommand() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                alert('WebSocket not connected. Please ensure ESP32 is online.');
+                return;
+            }
+            homeAngles = [...jointAngles];
+            try {
+                localStorage.setItem('arm_home_pose', JSON.stringify(homeAngles));
+            } catch (e) {}
+
+            ws.send(JSON.stringify({ cmd: "set_home", joints: homeAngles }));
+            updateHomePoseDisplay(homeAngles, true);
+
+            const btn = document.getElementById('btnSetHome');
+            if (btn) {
+                const orig = btn.innerHTML;
+                btn.innerHTML = '✅ Home Saved!';
+                btn.classList.add('saved');
+                setTimeout(() => {
+                    btn.innerHTML = orig;
+                    btn.classList.remove('saved');
+                }, 1800);
+            }
+        }
+
+        function sendResetHomeCommand() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            if (confirm('Reset home position back to default (' + defaultHomeAngles.join('°, ') + '°)?')) {
+                homeAngles = [...defaultHomeAngles];
+                try {
+                    localStorage.removeItem('arm_home_pose');
+                } catch (e) {}
+                ws.send(JSON.stringify({ cmd: "reset_home" }));
+                updateHomePoseDisplay(homeAngles, false);
             }
         }
 
@@ -475,8 +592,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
         function sendHomeCommand() {
             if (!ws || ws.readyState !== WebSocket.OPEN) return;
-            // Update UI sliders to default home
-            jointAngles = [90, 45, 120, 90];
+            // Update UI sliders to active home
+            jointAngles = [...homeAngles];
             for (let i = 0; i < NUM_JOINTS; i++) {
                 const slider = document.getElementById('joint' + i);
                 if (slider) slider.value = jointAngles[i];

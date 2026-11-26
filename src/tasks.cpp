@@ -10,6 +10,7 @@
 #include "motion.h"
 #include "network.h"
 #include "wifi_manager_task.h"
+#include "home_pose.h"
 
 // FreeRTOS IPC primitives
 QueueHandle_t     g_commandQueue = nullptr;
@@ -92,8 +93,18 @@ void servoControlTask(void* parameter) {
 
                     case CMD_HOME:
                         for (size_t i = 0; i < NUM_JOINTS; ++i) {
-                            g_robotState.targetAngle[i] = JOINT_CONFIGS[i].homeAngle;
+                            g_robotState.targetAngle[i] = homePoseGetAngle(i);
                         }
+                        g_robotState.lastCommandTimestampMs = millis();
+                        break;
+
+                    case CMD_SET_HOME:
+                        homePoseSet(msg.targetAngle);
+                        g_robotState.lastCommandTimestampMs = millis();
+                        break;
+
+                    case CMD_RESET_HOME:
+                        homePoseReset();
                         g_robotState.lastCommandTimestampMs = millis();
                         break;
 
@@ -225,6 +236,9 @@ void statusTask(void* parameter) {
 }
 
 void createSystemTasks() {
+    // 0. Load persistent home pose from NVS (or fall back to factory defaults)
+    homePoseInit();
+
     Serial.println("[MAIN] Creating FreeRTOS Queues and Mutexes...");
 
     // Create command queue for inter-task communication

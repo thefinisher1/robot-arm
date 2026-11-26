@@ -14,8 +14,10 @@
  */
 enum CommandType : uint8_t {
     CMD_MOVE = 0,   // Move arm joints to target positions at specified speed
-    CMD_HOME,       // Move arm joints to predefined safe home configuration
-    CMD_ENABLE      // Toggle servo power via hardware OE pin and software state
+    CMD_HOME,       // Move arm joints to active safe home configuration
+    CMD_ENABLE,     // Toggle servo power via hardware OE pin and software state
+    CMD_SET_HOME,   // Set and persist new home pose configuration
+    CMD_RESET_HOME  // Reset home pose configuration to factory default
 };
 
 /**

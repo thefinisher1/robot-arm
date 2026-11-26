@@ -4,12 +4,13 @@
  */
 
 #include "motion.h"
+#include "home_pose.h"
 #include <math.h>
 
 void motionInit(RobotState& state) {
     for (size_t i = 0; i < NUM_JOINTS; ++i) {
-        state.currentAngle[i] = JOINT_CONFIGS[i].homeAngle;
-        state.targetAngle[i]  = JOINT_CONFIGS[i].homeAngle;
+        state.currentAngle[i] = homePoseGetAngle(i);
+        state.targetAngle[i]  = homePoseGetAngle(i);
     }
     state.currentSpeedPercent      = DEFAULT_SPEED_PERCENT;
     state.enabled                  = true;

@@ -42,3 +42,8 @@ void startOTA();
  * @brief Returns true if OTA wireless flashing service is currently running.
  */
 bool isOTAEnabled();
+
+/**
+ * @brief Broadcast active home pose to all connected WebSocket clients.
+ */
+void networkBroadcastHomePose();

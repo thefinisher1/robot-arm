@@ -13,6 +13,7 @@
 #include "servo_driver.h"
 #include "web_ui.h"
 #include "wifi_manager_task.h"
+#include "home_pose.h"
 
 static AsyncWebServer s_server(HTTP_SERVER_PORT);
 static AsyncWebSocket s_ws(WS_ENDPOINT_PATH);
@@ -23,6 +24,9 @@ static bool s_otaEnabled = false;
 static void parseMoveCommand(const JsonDocument& doc);
 static void parseEnableCommand(const JsonDocument& doc);
 static void parseHomeCommand();
+static void parseSetHomeCommand(const JsonDocument& doc);
+static void parseResetHomeCommand();
+static void networkSendHomePose(AsyncWebSocketClient* client);
 static void handleEnableOTA();
 static void handleWebSocketMessage(void* arg, uint8_t* data, size_t len);
 static void onWebSocketEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
@@ -35,24 +39,23 @@ static void parseMoveCommand(const JsonDocument& doc) {
         return;
     }
 
-    if (joints.size() != NUM_JOINTS) {
-        Serial.printf("[NET] ERROR: Expected %d joint angles, got %d!\n", NUM_JOINTS, joints.size());
+    if (joints.size() == 0) {
+        Serial.println("[NET] ERROR: 'move' cmd has empty 'joints' array!");
         return;
     }
 
     CommandMsg msg = {};
     msg.type = CMD_MOVE;
-    msg.speedPercent = doc["speed"].is<float>() ? doc["speed"].as<float>() : (doc["speed"].as<int>() ? doc["speed"].as<int>() : DEFAULT_SPEED_PERCENT);
+    msg.speedPercent = doc["speed"] | DEFAULT_SPEED_PERCENT;
     msg.speedPercent = constrain(msg.speedPercent, 1.0f, 100.0f);
 
     for (size_t i = 0; i < NUM_JOINTS; ++i) {
-        if (joints[i].isNull()) {
-            Serial.printf("[NET] ERROR: Joint index %d is null or missing!\n", i);
-            return;
+        if (i < joints.size() && !joints[i].isNull()) {
+            float rawAngle = joints[i].as<float>();
+            msg.targetAngle[i] = constrain(rawAngle, JOINT_CONFIGS[i].minAngle, JOINT_CONFIGS[i].maxAngle);
+        } else {
+            msg.targetAngle[i] = homePoseGetAngle(i);
         }
-        float rawAngle = joints[i].as<float>();
-        // Clamp to joint calibration limits
-        msg.targetAngle[i] = constrain(rawAngle, JOINT_CONFIGS[i].minAngle, JOINT_CONFIGS[i].maxAngle);
     }
 
     // Post to FreeRTOS queue without blocking network task
@@ -66,11 +69,46 @@ static void parseHomeCommand() {
     msg.type = CMD_HOME;
     msg.speedPercent = DEFAULT_SPEED_PERCENT;
     for (size_t i = 0; i < NUM_JOINTS; ++i) {
-        msg.targetAngle[i] = JOINT_CONFIGS[i].homeAngle;
+        msg.targetAngle[i] = homePoseGetAngle(i);
     }
     if (xQueueSend(g_commandQueue, &msg, 0) != pdTRUE) {
         Serial.println("[NET] WARN: Command queue full! Dropping home command.");
     }
+}
+
+static void parseSetHomeCommand(const JsonDocument& doc) {
+    CommandMsg msg = {};
+    msg.type = CMD_SET_HOME;
+    msg.speedPercent = DEFAULT_SPEED_PERCENT;
+
+    if (doc["joints"].is<JsonArrayConst>()) {
+        JsonArrayConst joints = doc["joints"].as<JsonArrayConst>();
+        for (size_t i = 0; i < NUM_JOINTS; ++i) {
+            float val = (i < joints.size()) ? joints[i].as<float>() : homePoseGetAngle(i);
+            msg.targetAngle[i] = constrain(val, JOINT_CONFIGS[i].minAngle, JOINT_CONFIGS[i].maxAngle);
+        }
+    } else {
+        for (size_t i = 0; i < NUM_JOINTS; ++i) {
+            msg.targetAngle[i] = homePoseGetAngle(i);
+        }
+    }
+
+    if (xQueueSend(g_commandQueue, &msg, 0) != pdTRUE) {
+        Serial.println("[NET] WARN: Command queue full! Dropping set_home command.");
+    }
+
+    networkBroadcastHomePose();
+}
+
+static void parseResetHomeCommand() {
+    CommandMsg msg = {};
+    msg.type = CMD_RESET_HOME;
+    msg.speedPercent = DEFAULT_SPEED_PERCENT;
+    if (xQueueSend(g_commandQueue, &msg, 0) != pdTRUE) {
+        Serial.println("[NET] WARN: Command queue full! Dropping reset_home command.");
+    }
+
+    networkBroadcastHomePose();
 }
 
 static void parseEnableCommand(const JsonDocument& doc) {
@@ -173,6 +211,10 @@ static void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
         parseMoveCommand(doc);
     } else if (strcmp(cmd, "home") == 0) {
         parseHomeCommand();
+    } else if (strcmp(cmd, "set_home") == 0) {
+        parseSetHomeCommand(doc);
+    } else if (strcmp(cmd, "reset_home") == 0) {
+        parseResetHomeCommand();
     } else if (strcmp(cmd, "enable") == 0) {
         parseEnableCommand(doc);
     } else if (strcmp(cmd, "enable_ota") == 0) {
@@ -188,6 +230,8 @@ static void onWebSocketEvent(AsyncWebSocket* server, AsyncWebSocketClient* clien
         case WS_EVT_CONNECT:
             Serial.printf("[NET] WebSocket Client #%u connected from %s\n",
                           client->id(), client->remoteIP().toString().c_str());
+            // Send current active home pose immediately upon connection
+            networkSendHomePose(client);
             // If OTA is already active, notify client immediately
             if (s_otaEnabled) {
                 JsonDocument doc;
@@ -299,7 +343,38 @@ void networkBroadcastState(const RobotState& state) {
     doc["moving"]  = state.moving;
     doc["speed"]   = state.currentSpeedPercent;
 
-    char buffer[192];
+    char buffer[384];
     size_t len = serializeJson(doc, buffer, sizeof(buffer));
     s_ws.textAll(buffer, len);
 }
+
+static void networkSendHomePose(AsyncWebSocketClient* client) {
+    if (!client) return;
+    JsonDocument doc;
+    doc["type"] = "home_pose";
+    JsonArray joints = doc["joints"].to<JsonArray>();
+    for (size_t i = 0; i < NUM_JOINTS; ++i) {
+        joints.add(roundf(homePoseGetAngle(i) * 10.0f) / 10.0f);
+    }
+    doc["custom"] = homePoseIsCustom();
+
+    char buffer[256];
+    size_t len = serializeJson(doc, buffer, sizeof(buffer));
+    client->text(buffer, len);
+}
+
+void networkBroadcastHomePose() {
+    if (s_ws.count() == 0) return;
+    JsonDocument doc;
+    doc["type"] = "home_pose";
+    JsonArray joints = doc["joints"].to<JsonArray>();
+    for (size_t i = 0; i < NUM_JOINTS; ++i) {
+        joints.add(roundf(homePoseGetAngle(i) * 10.0f) / 10.0f);
+    }
+    doc["custom"] = homePoseIsCustom();
+
+    char buffer[384];
+    size_t len = serializeJson(doc, buffer, sizeof(buffer));
+    s_ws.textAll(buffer, len);
+}
+

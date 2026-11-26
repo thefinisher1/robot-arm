@@ -36,10 +36,8 @@ constexpr uint16_t SERVO_MAX_TICKS     = 600;
 // =============================================================================
 // 3. ROBOT KINEMATICS & CALIBRATION TABLE
 // =============================================================================
-// Number of active joints. To add a 5th joint (e.g., gripper):
-// 1. Change NUM_JOINTS from 4 to 5.
-// 2. Add a new row to JOINT_CALIBRATION_TABLE below.
-constexpr size_t NUM_JOINTS = 4;
+// Active degrees of freedom: 6 DOF (Base, Shoulder, Elbow, Wrist Pitch, Palm, Gripper)
+constexpr size_t NUM_JOINTS = 6;
 
 struct JointConfig {
     uint8_t  channel;       // PCA9685 output channel (0-15)
@@ -51,24 +49,26 @@ struct JointConfig {
     bool     invert;        // True if clockwise rotation needs pulse-reversal
 };
 
-// Calibration table for 4x MG995 servos using reference 150-600 pulse tick limits:
+// Calibration table for 6x servos using reference 150-600 pulse tick limits:
 // Channel 0: Base rotation (0° - 180°)
 // Channel 1: Shoulder joint (15° - 165° safety restricted)
 // Channel 2: Elbow joint (10° - 170° safety restricted)
 // Channel 3: Wrist pitch (0° - 180°)
+// Channel 4: Palm (Plam) roll / pivot (0° - 180°)
+// Channel 5: Gripper claw (0° - 180°)
 constexpr JointConfig JOINT_CONFIGS[NUM_JOINTS] = {
     // ch, minTicks, maxTicks, minDeg, maxDeg, homeDeg, invert
     {   0, SERVO_MIN_TICKS, SERVO_MAX_TICKS,    0.0f,  180.0f,   90.0f,  false }, // Joint 0: Base
-    {   1, SERVO_MIN_TICKS, SERVO_MAX_TICKS,   15.0f,  165.0f,   45.0f,  false }, // Joint 1: Shoulder
-    {   2, SERVO_MIN_TICKS, SERVO_MAX_TICKS,   10.0f,  170.0f,  120.0f,  false }, // Joint 2: Elbow
-    {   3, SERVO_MIN_TICKS, SERVO_MAX_TICKS,    0.0f,  180.0f,   90.0f,  false }  // Joint 3: Wrist Pitch
-    // To add gripper:
-    // { 4, SERVO_MIN_TICKS, SERVO_MAX_TICKS,    0.0f,  100.0f,   10.0f,  false }  // Joint 4: Gripper
+    {   1, SERVO_MIN_TICKS, SERVO_MAX_TICKS,   15.0f,  165.0f,  123.0f,  false }, // Joint 1: Shoulder
+    {   2, SERVO_MIN_TICKS, SERVO_MAX_TICKS,   10.0f,  170.0f,  170.0f,  false }, // Joint 2: Elbow
+    {   3, SERVO_MIN_TICKS, SERVO_MAX_TICKS,    0.0f,  180.0f,   96.0f,  false }, // Joint 3: Wrist Pitch
+    {   4, SERVO_MIN_TICKS, SERVO_MAX_TICKS,    0.0f,  180.0f,   90.0f,  false }, // Joint 4: Palm (Plam)
+    {   5, SERVO_MIN_TICKS, SERVO_MAX_TICKS,    0.0f,  180.0f,   90.0f,  false }  // Joint 5: Gripper
 };
 
 // Friendly joint names matching JOINT_CONFIGS indices
 static const char* const JOINT_NAMES[NUM_JOINTS] = {
-    "Base", "Shoulder", "Elbow", "Wrist"
+    "Base", "Shoulder", "Elbow", "Wrist", "Palm", "Gripper"
 };
 
 // =============================================================================
