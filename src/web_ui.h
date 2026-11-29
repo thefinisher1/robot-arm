@@ -374,7 +374,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="card" id="otaCard" style="display: none; border-color: rgba(88, 166, 255, 0.4); background: rgba(13, 17, 23, 0.95); margin-top: 16px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                 <h2 style="font-size: 1rem; color: var(--accent-blue);">📡 Wireless OTA Firmware Flashing</h2>
-                <span style="background: rgba(35, 134, 54, 0.2); color: #3fb950; border: 1px solid #238636; font-size: 0.75rem; padding: 2px 8px; border-radius: 12px; font-weight: 600;">ACTIVE</span>
+                <span style="background: rgba(35, 134, 54, 0.2); color: #3fb950; border: 1px solid #238636; font-size: 0.75rem; padding: 2px 8px; border-radius: 12px; font-weight: 600;">ACTIVE (TASKS HALTED)</span>
+            </div>
+            <div style="color: #d29922; font-size: 0.8rem; margin-bottom: 10px;">
+                ⚠️ All servo motion, telemetry broadcasts, and background monitors are stopped to prevent flash write interference.
             </div>
 
             <div style="background: rgba(22, 27, 34, 0.9); padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 12px; font-size: 0.85rem;">
@@ -666,8 +669,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         }
 
         function handleOtaStatus(data) {
+            const otaCard = document.getElementById('otaCard');
+            const btnOta = document.getElementById('btnOta');
+
             if (data.enabled) {
-                const otaCard = document.getElementById('otaCard');
                 if (otaCard) otaCard.style.display = 'block';
 
                 const otaIpDisplay = document.getElementById('otaIpDisplay');
@@ -676,10 +681,15 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
                 const pioCmdInput = document.getElementById('pioCmdInput');
                 if (pioCmdInput) pioCmdInput.value = `pio run -t upload --upload-port ${data.ip}`;
 
-                const btnOta = document.getElementById('btnOta');
                 if (btnOta) {
                     btnOta.className = 'btn-ota active';
-                    btnOta.innerText = `📡 OTA Active! IP: ${data.ip} (Port: ${data.port})`;
+                    btnOta.innerText = `📡 OTA Active! IP: ${data.ip} (Other tasks halted)`;
+                }
+            } else {
+                if (otaCard) otaCard.style.display = 'none';
+                if (btnOta) {
+                    btnOta.className = 'btn-ota';
+                    btnOta.innerText = '📡 Enable Wireless OTA';
                 }
             }
         }

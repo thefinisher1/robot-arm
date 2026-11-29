@@ -41,18 +41,14 @@ void servoControlTask(void* parameter) {
     (void)parameter;
     Serial.println("[SERVO] ServoControlTask started on Core 1.");
 
-    // Initialize PCA9685 hardware on dedicated Core 1 context
-    if (!servoDriverInit()) {
-        Serial.println("[SERVO] WARN: PCA9685 not detected or I2C failed. Arm servos idling.");
-        // Mark disabled in shared state
-        if (xSemaphoreTake(g_stateMutex, portMAX_DELAY) == pdTRUE) {
+    // Initialize PCA9685 hardware on dedicated Core 1 context with continuous auto-retry
+    while (!servoDriverInit()) {
+        Serial.println("[SERVO] WARN: PCA9685 not detected. Retrying in 2 seconds...");
+        if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
             g_robotState.enabled = false;
             xSemaphoreGive(g_stateMutex);
         }
-        // Idle safely instead of deleting task (avoids dangling handle in safetyTask)
-        for (;;) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-        }
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
 
     // Initialize internal state
@@ -77,6 +73,25 @@ void servoControlTask(void* parameter) {
     for (;;) {
         // Deterministic delay: guarantees exact 20ms period regardless of execution duration
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
+
+        // Halt motion and PWM generation while OTA is enabled to prevent SPI flash conflicts and jitter
+        if (isOTAEnabled()) {
+            servoSetHardwareEnable(false); // Hardware safety: force OE HIGH (de-energize coils)
+
+            if (xSemaphoreTake(g_stateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                g_robotState.enabled = false;
+                g_robotState.moving = false;
+                xSemaphoreGive(g_stateMutex);
+            }
+
+            Serial.println("[SERVO] OTA is active. ServoControlTask halted.");
+            while (isOTAEnabled()) {
+                vTaskDelay(pdMS_TO_TICKS(500));
+            }
+            Serial.println("[SERVO] OTA ended/disabled. ServoControlTask resumed.");
+            xLastWakeTime = xTaskGetTickCount();
+            continue;
+        }
 
         // 1. Check for incoming commands from NetworkTask (drain queue)
         CommandMsg msg;
@@ -132,6 +147,16 @@ void servoControlTask(void* parameter) {
                 servoWriteAngle(i, localState.currentAngle[i]);
             }
 
+            // Periodic diagnostic heartbeat every 3 seconds to confirm loop activity
+            static uint32_t s_lastHeartbeat = 0;
+            if (millis() - s_lastHeartbeat >= 3000) {
+                s_lastHeartbeat = millis();
+                Serial.printf("[SERVO-LOOP] Pumping PWM -> B:%.0f S:%.0f E:%.0f W:%.0f P:%.0f G:%.0f (Enabled: YES)\n",
+                              localState.currentAngle[0], localState.currentAngle[1],
+                              localState.currentAngle[2], localState.currentAngle[3],
+                              localState.currentAngle[4], localState.currentAngle[5]);
+            }
+
             // Write back updated current angles and moving flag to shared state
             if (xSemaphoreTake(g_stateMutex, portMAX_DELAY) == pdTRUE) {
                 for (size_t i = 0; i < NUM_JOINTS; ++i) {
@@ -156,6 +181,13 @@ void safetyTask(void* parameter) {
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(500));
+
+        // When OTA is enabled, suspend safety watchdog and stack diagnostics
+        if (isOTAEnabled()) {
+            s_timeoutWarned = false;
+            continue;
+        }
+
         uint32_t now = millis();
 
         // 1. Check for command timeout
@@ -220,6 +252,11 @@ void statusTask(void* parameter) {
 
     for (;;) {
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
+
+        // When OTA is enabled, halt telemetry broadcasts to free CPU, heap, and network bandwidth
+        if (isOTAEnabled()) {
+            continue;
+        }
 
         // Only broadcast if WiFi is connected and network stack is active
         if (g_networkEventGroup && (xEventGroupGetBits(g_networkEventGroup) & WIFI_CONNECTED_BIT)) {

@@ -39,6 +39,11 @@ void networkBroadcastState(const RobotState& state);
 void startOTA();
 
 /**
+ * @brief Disables OTA mode and resumes normal background operations.
+ */
+void stopOTA();
+
+/**
  * @brief Returns true if OTA wireless flashing service is currently running.
  */
 bool isOTAEnabled();

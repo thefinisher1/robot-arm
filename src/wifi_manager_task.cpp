@@ -8,6 +8,7 @@
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include "config.h"
+#include "network.h"
 
 // FreeRTOS Event Group
 EventGroupHandle_t g_networkEventGroup = nullptr;
@@ -173,6 +174,11 @@ static void wifiWatchdogTask(void* pvParameters) {
     for (;;) {
         // Sleep between health checks
         vTaskDelay(pdMS_TO_TICKS(1000));
+
+        // When OTA is enabled, do not attempt reconnects or state changes
+        if (isOTAEnabled()) {
+            continue;
+        }
 
         // Check if connection was lost
         EventBits_t bits = xEventGroupGetBits(g_networkEventGroup);

@@ -142,7 +142,8 @@ void startOTA() {
 
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
         static unsigned int s_lastPct = 999;
-        unsigned int pct = (progress / (total / 100));
+        if (total == 0) return;
+        unsigned int pct = (unsigned int)(((uint64_t)progress * 100) / total);
         if (pct != s_lastPct && pct % 10 == 0) {
             s_lastPct = pct;
             Serial.printf("[OTA] Flashing: %u%%\n", pct);
@@ -158,11 +159,13 @@ void startOTA() {
         else if (error == OTA_END_ERROR) Serial.println("End Failed");
     });
 
-    ArduinoOTA.begin();
     s_otaEnabled = true;
+    servoSetHardwareEnable(false); // Safety: de-energize servos immediately
+    ArduinoOTA.begin();
 
     Serial.println("==================================================");
     Serial.println("           OTA WIRELESS FLASHING ENABLED          ");
+    Serial.println("   (All background tasks & servos suspended)      ");
     Serial.println("==================================================");
     Serial.printf("[OTA] Device IP:   %s\n", WiFi.localIP().toString().c_str());
     Serial.printf("[OTA] Port:        3232\n");
@@ -174,6 +177,21 @@ void startOTA() {
 
 bool isOTAEnabled() {
     return s_otaEnabled;
+}
+
+void stopOTA() {
+    if (!s_otaEnabled) return;
+    s_otaEnabled = false;
+    Serial.println("[OTA] Wireless OTA disabled. Resuming background tasks.");
+
+    // Broadcast OTA status to all connected web clients
+    JsonDocument doc;
+    doc["type"] = "ota_status";
+    doc["enabled"] = false;
+
+    char buffer[128];
+    size_t len = serializeJson(doc, buffer, sizeof(buffer));
+    s_ws.textAll(buffer, len);
 }
 
 static void handleEnableOTA() {
@@ -208,17 +226,30 @@ static void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
 
     const char* cmd = doc["cmd"] | "";
     if (strcmp(cmd, "move") == 0) {
+        if (isOTAEnabled()) {
+            Serial.println("[NET] WARN: 'move' rejected - OTA is enabled.");
+            return;
+        }
         parseMoveCommand(doc);
     } else if (strcmp(cmd, "home") == 0) {
+        if (isOTAEnabled()) {
+            Serial.println("[NET] WARN: 'home' rejected - OTA is enabled.");
+            return;
+        }
         parseHomeCommand();
     } else if (strcmp(cmd, "set_home") == 0) {
+        if (isOTAEnabled()) return;
         parseSetHomeCommand(doc);
     } else if (strcmp(cmd, "reset_home") == 0) {
+        if (isOTAEnabled()) return;
         parseResetHomeCommand();
     } else if (strcmp(cmd, "enable") == 0) {
+        if (isOTAEnabled()) return;
         parseEnableCommand(doc);
     } else if (strcmp(cmd, "enable_ota") == 0) {
         handleEnableOTA();
+    } else if (strcmp(cmd, "disable_ota") == 0) {
+        stopOTA();
     } else {
         Serial.printf("[NET] WARN: Unknown command: '%s'\n", cmd);
     }
@@ -294,6 +325,7 @@ void networkInit() {
         }, [](AsyncWebServerRequest* request, String filename, size_t index, uint8_t* data, size_t len, bool final) {
             if (!index) {
                 Serial.printf("[OTA] Browser firmware upload started: %s\n", filename.c_str());
+                startOTA(); // Ensures s_otaEnabled is active and all other tasks are stopped
                 servoSetHardwareEnable(false); // Safety: de-energize servos during flash
                 if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
                     Update.printError(Serial);

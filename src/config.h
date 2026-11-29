@@ -14,7 +14,7 @@
 // I2C Pins for PCA9685 Servo Driver
 constexpr int I2C_SDA_PIN          = 21;
 constexpr int I2C_SCL_PIN          = 22;
-constexpr uint32_t I2C_FREQ_HZ     = 400000; // 400 kHz Fast-mode I2C
+constexpr uint32_t I2C_FREQ_HZ     = 100000; // 100 kHz Standard-mode I2C (maximizes noise margin & reliability over jumper wires)
 
 // PCA9685 Output Enable Pin (Active LOW)
 // HIGH = All outputs disabled (high-impedance / servos de-energized)
